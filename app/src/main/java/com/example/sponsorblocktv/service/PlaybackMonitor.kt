@@ -32,6 +32,8 @@ class PlaybackMonitor @Inject constructor(
     private var lastObservedPosition: Float = 0f
     private var lastSegmentsFetchAtMs: Long = 0L
     private var lastSegmentsFetchFailed: Boolean = false
+    private var adShieldMuted: Boolean = false
+    private var lastAdShieldToggleAtMs: Long = 0L
 
     fun start() {
         if (monitorJob != null) return
@@ -77,24 +79,37 @@ class PlaybackMonitor @Inject constructor(
                         fetchSegmentsForVideo(videoId)
                     }
                 }
+
+                val now = System.currentTimeMillis()
+                if (state.isAdPlaying && !adShieldMuted && (now - lastAdShieldToggleAtMs) > 1200L) {
+                    loungeSessionController.setMuted(true)
+                    adShieldMuted = true
+                    lastAdShieldToggleAtMs = now
+                    Timber.i("Ad detected: mute ON (ad shield)")
+                } else if (!state.isAdPlaying && adShieldMuted && (now - lastAdShieldToggleAtMs) > 1200L) {
+                    loungeSessionController.setMuted(false)
+                    adShieldMuted = false
+                    lastAdShieldToggleAtMs = now
+                    Timber.i("Ad ended: mute OFF (ad shield)")
+                }
                 
                 // Skip logic: do not rely only on isPlaying, as some lounge clients report paused intermittently.
-                if (videoId != null && currentSegments.isNotEmpty()) {
+                if (!state.isAdPlaying && videoId != null && currentSegments.isNotEmpty()) {
                     val activeSegment = currentSegments.find { segment ->
                         state.positionSeconds >= segment.startTime && state.positionSeconds < segment.endTime
                     }
 
                     if (activeSegment != null) {
-                        val now = System.currentTimeMillis()
+                        val skipNow = System.currentTimeMillis()
                         val activeSegmentKey = segmentKey(activeSegment)
                         val alreadySkippedThisSegment = activeSegmentKey == lastSkippedSegmentKey
-                        val inCooldown = (now - lastSkipAtMs) < 1200L
+                        val inCooldown = (skipNow - lastSkipAtMs) < 1200L
                         val tooCloseToEnd = state.positionSeconds >= (activeSegment.endTime - 0.2f)
 
                         if (!tooCloseToEnd && !alreadySkippedThisSegment && !inCooldown) {
                             val skipped = skipSponsorUseCase(state.positionSeconds, currentSegments)
                             if (skipped != null) {
-                                lastSkipAtMs = now
+                                lastSkipAtMs = skipNow
                                 lastSkippedSegmentKey = segmentKey(skipped)
                                 Timber.i("Auto-skip applied for ${skipped.category}: ${skipped.startTime}-${skipped.endTime}")
                                 sponsorSkipNotifier.notifySponsorSkipped(videoId, skipped)
@@ -120,6 +135,11 @@ class PlaybackMonitor @Inject constructor(
         lastObservedPosition = 0f
         lastSegmentsFetchAtMs = 0L
         lastSegmentsFetchFailed = false
+        if (adShieldMuted) {
+            loungeSessionController.setMuted(false)
+        }
+        adShieldMuted = false
+        lastAdShieldToggleAtMs = 0L
     }
 
     private suspend fun fetchSegmentsForVideo(videoId: String) {

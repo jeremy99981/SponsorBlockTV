@@ -1,6 +1,7 @@
 package com.example.sponsorblocktv.presentation
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,25 +15,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,7 +55,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.sponsorblocktv.domain.model.PlaybackState
@@ -65,69 +75,86 @@ fun MainScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val segmentsUiState by viewModel.segmentsUiState.collectAsState()
     val skipStatsState by viewModel.skipStatsState.collectAsState()
 
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("SponsorBlock TV") },
-            actions = {
-                IconButton(onClick = { showSettings = true }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Parametres")
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("SponsorBlock TV") },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                actions = {
+                    IconButton(onClick = { showSettingsSheet = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Parametres")
+                    }
                 }
-            }
-        )
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            ConnectionCard(
+                isConnected = connectedDevice != null,
+                deviceName = connectedDevice?.name,
+                onDisconnect = { viewModel.disconnect() }
+            )
 
-        if (showSettings) {
-            SettingsScreen(onClose = { showSettings = false })
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                ConnectionCard(
-                    isConnected = connectedDevice != null,
-                    deviceName = connectedDevice?.name,
-                    onDisconnect = { viewModel.disconnect() }
-                )
+            Spacer(modifier = Modifier.height(16.dp))
 
-                Spacer(modifier = Modifier.height(24.dp))
+            if (connectedDevice != null) {
+                Text("Lecture", style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(12.dp))
 
-                if (connectedDevice != null) {
-                    Text("Etat de lecture", style = MaterialTheme.typography.titleLarge)
-                    Spacer(modifier = Modifier.height(16.dp))
+                if (playbackState.isAdPlaying) {
+                    AdBreakScreen(playbackState = playbackState)
+                } else if (playbackState.videoId != null) {
+                    PlaybackCard(playbackState = playbackState)
 
-                    if (playbackState.videoId != null) {
-                        PlaybackCard(playbackState = playbackState)
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        SegmentsSection(playbackState = playbackState, segmentsUiState = segmentsUiState)
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        SessionStatsSection(skipStatsState = skipStatsState)
-                    } else {
-                        Text("Aucune session YouTube active detectee.", style = MaterialTheme.typography.bodyLarge)
-                        Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+                    SegmentsSection(playbackState = playbackState, segmentsUiState = segmentsUiState)
+                } else {
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Aucune session YouTube active detectee.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(16.dp)
+                        )
                         if (playbackState.rawDebugData.isNotEmpty()) {
-                            Text("Donnees de debug :", style = MaterialTheme.typography.labelMedium)
+                            HorizontalDivider()
                             Text(
-                                playbackState.rawDebugData,
+                                text = "Donnees de debug",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)
+                            )
+                            Text(
+                                text = playbackState.rawDebugData,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        SessionStatsSection(skipStatsState = skipStatsState)
                     }
-                } else {
-                    Spacer(modifier = Modifier.height(32.dp))
-                    PairingScreen(onConnect = { code -> viewModel.connectToDevice(code) })
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                SessionStatsSection(skipStatsState = skipStatsState)
+            } else {
+                PairingScreen(onConnect = { code -> viewModel.connectToDevice(code) })
             }
         }
+    }
+
+    if (showSettingsSheet) {
+        SettingsSheet(onDismiss = { showSettingsSheet = false })
     }
 }
 
@@ -137,34 +164,39 @@ private fun ConnectionCard(
     deviceName: String?,
     onDisconnect: () -> Unit
 ) {
-    Card(
+    ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
+        colors = CardDefaults.elevatedCardColors(
             containerColor = if (isConnected) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant
+            else MaterialTheme.colorScheme.surfaceContainerHighest
         )
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = if (isConnected) Icons.Default.CheckCircle else Icons.Default.Info,
-                contentDescription = "Etat de connexion",
-                modifier = Modifier.size(48.dp),
-                tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = if (isConnected) "Connecte a : $deviceName" else "Aucune TV connectee",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center
-            )
-            if (isConnected) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(onClick = onDisconnect) {
-                    Text("Deconnecter")
-                }
+        ListItem(
+            headlineContent = {
+                Text(if (isConnected) "TV connectee" else "Aucune TV connectee")
+            },
+            supportingContent = {
+                Text(
+                    if (isConnected) "Connecte a : ${deviceName ?: "Appareil inconnu"}"
+                    else "Liez votre TV YouTube pour activer le skip automatique."
+                )
+            },
+            leadingContent = {
+                Icon(
+                    imageVector = if (isConnected) Icons.Default.CheckCircle else Icons.Default.Info,
+                    contentDescription = null
+                )
+            }
+        )
+
+        if (isConnected) {
+            FilledTonalButton(
+                onClick = onDisconnect,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            ) {
+                Text("Deconnecter")
             }
         }
     }
@@ -172,22 +204,179 @@ private fun ConnectionCard(
 
 @Composable
 private fun PlaybackCard(playbackState: PlaybackState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        AsyncImage(
+            model = "https://img.youtube.com/vi/${playbackState.videoId}/hqdefault.jpg",
+            contentDescription = "Miniature video",
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(184.dp),
+            contentScale = ContentScale.Crop
+        )
+
+        HorizontalDivider()
+
+        ListItem(
+            headlineContent = { Text("ID video") },
+            supportingContent = { Text(playbackState.videoId ?: "Inconnu") }
+        )
+
+        ListItem(
+            headlineContent = { Text("Position") },
+            supportingContent = { Text(formatTime(playbackState.positionSeconds)) }
+        )
+
+        ListItem(
+            headlineContent = { Text("Statut") },
+            supportingContent = { Text(if (playbackState.isPlaying) "Lecture" else "Pause/arrete") }
+        )
+    }
+}
+
+@Composable
+private fun AdBreakScreen(playbackState: PlaybackState) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = Color.Black)
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            AsyncImage(
-                model = "https://img.youtube.com/vi/${playbackState.videoId}/hqdefault.jpg",
-                contentDescription = "Miniature video",
+            Text(
+                text = "Pub detectee",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Mode ad-shield actif: tentative de mute TV via Lounge.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.9f)
+            )
+            playbackState.adRemainingSeconds?.let { remaining ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Temps pub estime: ${formatDuration(remaining)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.9f)
+                )
+            }
+            playbackState.videoTitle?.let { title ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Video: $title",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp),
-                contentScale = ContentScale.Crop
+                    .height(180.dp)
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "ECRAN NOIR (APP)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+            }
+        }
+    }
+
+    if (playbackState.commentSnippets.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Commentaires",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("ID video : ${playbackState.videoId}", style = MaterialTheme.typography.bodyLarge)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("Position : ${formatTime(playbackState.positionSeconds)}", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("Statut : ${if (playbackState.isPlaying) "Lecture" else "Pause/arrete"}")
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                playbackState.commentSnippets.take(3).forEach { comment ->
+                    Text(
+                        text = "- $comment",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+
+    if (playbackState.recommendations.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Recommandations",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                playbackState.recommendations.take(4).forEach { recommendation ->
+                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                        ListItem(
+                            leadingContent = {
+                                AsyncImage(
+                                    model = "https://img.youtube.com/vi/${recommendation.videoId}/mqdefault.jpg",
+                                    contentDescription = "Miniature recommandation",
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentScale = ContentScale.Crop
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    text = recommendation.title ?: "Video suggeree",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    text = recommendation.videoId,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (playbackState.chapters.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Chapitres",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                playbackState.chapters.take(8).forEach { chapter ->
+                    AssistChip(
+                        onClick = {},
+                        label = { Text("${formatTime(chapter.startSeconds)} ${chapter.title}") }
+                    )
+                }
+            }
         }
     }
 }
@@ -196,34 +385,29 @@ private fun PlaybackCard(playbackState: PlaybackState) {
 private fun SegmentsSection(playbackState: PlaybackState, segmentsUiState: SegmentsUiState) {
     val isStaleForCurrentVideo = segmentsUiState.videoId != playbackState.videoId
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Timeline SponsorBlock", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Timeline SponsorBlock", style = MaterialTheme.typography.titleMedium)
+                AssistChip(
+                    onClick = {},
+                    label = { Text("${segmentsUiState.segments.size} segments") }
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             when {
                 isStaleForCurrentVideo -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Preparation de la timeline...")
-                    }
+                    LoadingState(text = "Preparation de la timeline...")
                 }
 
                 segmentsUiState.isLoading -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Chargement des segments SponsorBlock...")
-                    }
+                    LoadingState(text = "Chargement des segments SponsorBlock...")
                 }
 
                 segmentsUiState.errorMessage != null -> {
@@ -236,7 +420,8 @@ private fun SegmentsSection(playbackState: PlaybackState, segmentsUiState: Segme
                 segmentsUiState.segments.isEmpty() -> {
                     Text(
                         text = "Aucun segment SponsorBlock pour cette video.",
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -260,10 +445,23 @@ private fun SegmentsSection(playbackState: PlaybackState, segmentsUiState: Segme
 }
 
 @Composable
+private fun LoadingState(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(text)
+    }
+}
+
+@Composable
 private fun SegmentTimeline(segments: List<SponsorSegment>, currentPosition: Float) {
     val maxSegmentEnd = segments.maxOfOrNull { it.endTime } ?: 0f
     val timelineMax = max(1f, max(maxSegmentEnd, currentPosition + 30f))
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val markerColor = MaterialTheme.colorScheme.onSurface
 
     Canvas(
@@ -321,27 +519,25 @@ private fun SegmentLegend(segments: List<SponsorSegment>) {
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         categories.forEach { category ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .padding(top = 1.dp)
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(color = segmentColor(category))
-                    }
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = categoryLabel(category),
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
+            AssistChip(
+                onClick = {},
+                label = { Text(categoryLabel(category)) },
+                leadingIcon = { CategoryDot(category = category) }
+            )
         }
     }
+}
+
+@Composable
+private fun CategoryDot(category: String) {
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .background(color = segmentColor(category), shape = CircleShape)
+    )
 }
 
 @Composable
@@ -350,9 +546,11 @@ private fun NextSkipCard(segments: List<SponsorSegment>, currentPosition: Float)
         .sortedBy { it.startTime }
         .firstOrNull { it.endTime > currentPosition }
 
-    Card(
+    ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text("Prochain skip", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -380,28 +578,48 @@ private fun NextSkipCard(segments: List<SponsorSegment>, currentPosition: Float)
 
 @Composable
 private fun SessionStatsSection(skipStatsState: SkipStatsState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Statistiques de session", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(10.dp))
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Statistiques de session",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp)
+        )
 
-            Text("Sponsors bloques : ${skipStatsState.skippedCount}", style = MaterialTheme.typography.bodyLarge)
-            Spacer(modifier = Modifier.height(4.dp))
+        ListItem(
+            headlineContent = { Text("Sponsors bloques") },
+            supportingContent = { Text(skipStatsState.skippedCount.toString()) }
+        )
+
+        ListItem(
+            headlineContent = { Text("Temps economise") },
+            supportingContent = { Text(formatDuration(skipStatsState.totalSavedSeconds)) }
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+        Text(
+            text = "Historique recent",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (skipStatsState.history.isEmpty()) {
             Text(
-                "Temps economise : ${formatDuration(skipStatsState.totalSavedSeconds)}",
-                style = MaterialTheme.typography.bodyLarge
+                text = "Aucun sponsor bloque pour le moment.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             )
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Text("Historique recent", style = MaterialTheme.typography.titleSmall)
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (skipStatsState.history.isEmpty()) {
-                Text("Aucun sponsor bloque pour le moment.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 skipStatsState.history.take(6).forEach { event ->
                     SkipHistoryItem(event = event)
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
@@ -410,47 +628,84 @@ private fun SessionStatsSection(skipStatsState: SkipStatsState) {
 
 @Composable
 private fun SkipHistoryItem(event: SkipEvent) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(
-                "${formatClock(event.timestampMs)} - ${categoryLabel(event.category)}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                "Segment : ${formatTime(event.startTime)} -> ${formatTime(event.endTime)} (+${formatDuration(event.savedSeconds)})",
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (!event.videoId.isNullOrBlank()) {
-                Text("Video : ${event.videoId}", style = MaterialTheme.typography.bodySmall)
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = "${formatClock(event.timestampMs)} - ${categoryLabel(event.category)}",
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            supportingContent = {
+                Column {
+                    Text("Segment : ${formatTime(event.startTime)} -> ${formatTime(event.endTime)}")
+                    Text("Temps gagne : +${formatDuration(event.savedSeconds)}")
+                    if (!event.videoId.isNullOrBlank()) {
+                        Text("Video : ${event.videoId}")
+                    }
+                }
             }
-        }
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onClose: () -> Unit) {
-    Column(modifier = Modifier.padding(16.dp)) {
-        Text("Parametres", style = MaterialTheme.typography.titleLarge)
-        Spacer(modifier = Modifier.height(16.dp))
+private fun SettingsSheet(onDismiss: () -> Unit) {
+    val categories = listOf("sponsor", "selfpromo", "intro", "outro", "interaction", "music_offtopic")
+    val enabledCategories = remember { mutableStateListOf("sponsor", "intro", "outro") }
 
-        Text("Categories en skip automatique :")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = true, onCheckedChange = {})
-            Text("Sponsor")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = true, onCheckedChange = {})
-            Text("Intro/Outro")
-        }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text("Parametres", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Categories en skip automatique",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-        Spacer(modifier = Modifier.weight(1f))
-        Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
-            Text("Fermer")
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                categories.forEach { category ->
+                    val isEnabled = category in enabledCategories
+                    FilterChip(
+                        selected = isEnabled,
+                        onClick = {
+                            if (isEnabled) {
+                                enabledCategories.remove(category)
+                            } else {
+                                enabledCategories.add(category)
+                            }
+                        },
+                        label = { Text(categoryLabel(category)) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Ces options sont pour l'interface uniquement dans cette version.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text("Fermer")
+            }
         }
     }
 }

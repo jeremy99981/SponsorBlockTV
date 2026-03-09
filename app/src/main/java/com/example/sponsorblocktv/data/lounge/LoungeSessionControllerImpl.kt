@@ -56,6 +56,19 @@ class LoungeSessionControllerImpl @Inject constructor(
 
     override fun disconnect() {
         Timber.i("Disconnecting from Lounge")
+        val device = _connectedDevice.value
+        val session = currentSession()
+        if (device != null && session != null) {
+            scope.launch {
+                apiClient.sendMuteCommand(
+                    device = device,
+                    sid = session.sid,
+                    gsessionid = session.gsessionId,
+                    clientId = session.clientId,
+                    muted = false
+                )
+            }
+        }
         disconnectRequested = true
         isRebinding = false
         pollingJob?.cancel()
@@ -83,6 +96,23 @@ class LoungeSessionControllerImpl @Inject constructor(
             } else {
                 Timber.w("seekTo command failed for $positionSeconds")
                 requestRebind(device, "seekTo failed")
+            }
+        }
+    }
+
+    override fun setMuted(muted: Boolean) {
+        val device = _connectedDevice.value ?: return
+        scope.launch {
+            val session = currentSession() ?: return@launch
+            val ok = apiClient.sendMuteCommand(
+                device = device,
+                sid = session.sid,
+                gsessionid = session.gsessionId,
+                clientId = session.clientId,
+                muted = muted
+            )
+            if (!ok) {
+                Timber.w("Unable to set mute=$muted via Lounge API")
             }
         }
     }
@@ -165,13 +195,8 @@ class LoungeSessionControllerImpl @Inject constructor(
                             retryDelayMs = 1000L
                             startNowPlayingRefresh(device, sid, gsessionId, clientId)
                         },
-                        onStatusUpdate = { videoId, position, isPlaying, rawDebug ->
-                            _playbackState.value = PlaybackState(
-                                videoId = videoId,
-                                positionSeconds = position,
-                                isPlaying = isPlaying,
-                                rawDebugData = rawDebug
-                            )
+                        onStatusUpdate = { playback ->
+                            _playbackState.value = playback
                         }
                     )
                     if (!disconnectRequested && _connectedDevice.value == device) {
