@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">SponsorBlock TV</string>
+    <string name="notification_channel_id">sponsorblock_service_channel</string>
+    <string name="notification_channel_name">Surveillance SponsorBlock</string>
+    <string name="notification_title">Session TV surveillee</string>
+    <string name="notification_content">SponsorBlock est actif et surveille la lecture...</string>
+    <string name="notification_stop_action">Arreter</string>
+    <string name="skip_notification_channel_name">Sponsors bloques</string>
+    <string name="skip_notification_channel_description">Notif quand un segment sponsor est saute automatiquement.</string>
+    <string name="skip_notification_title">Sponsor bloque</string>
+    <string name="skip_notification_content">%1$s -&gt; %2$s (%3$s gagnees)</string>
+    <string name="skip_notification_subtitle">ID video : %1$s</string>
+    <string name="skip_notification_subtitle_unknown">Video en cours</string>
+</resources>
