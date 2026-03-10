@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.jetbrains.kotlin.android)
@@ -5,6 +7,24 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kapt)
 }
+
+val localProps = Properties().apply {
+    val propsFile = rootProject.file("local.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun propOrEnv(name: String): String {
+    val fromGradle = project.findProperty(name) as String?
+    return fromGradle
+        ?: localProps.getProperty(name)
+        ?: System.getenv(name)
+        ?: ""
+}
+
+val supabaseUrl = propOrEnv("SUPABASE_URL")
+val supabaseKey = propOrEnv("SUPABASE_KEY")
 
 android {
     namespace = "com.example.sponsorblocktv"
@@ -21,6 +41,9 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"$supabaseKey\"")
     }
 
     buildTypes {
@@ -41,6 +64,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.13"

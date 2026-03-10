@@ -8,6 +8,7 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.gotrue.Auth
 import io.github.jan.supabase.postgrest.Postgrest
+import com.example.sponsorblocktv.BuildConfig
 import javax.inject.Singleton
 
 @Module
@@ -17,9 +18,14 @@ object SupabaseModule {
     @Provides
     @Singleton
     fun provideSupabaseClient(): SupabaseClient {
+        val url = BuildConfig.SUPABASE_URL
+        val key = BuildConfig.SUPABASE_KEY
+        require(url.isNotBlank() && key.isNotBlank()) {
+            "Supabase credentials missing. Set SUPABASE_URL and SUPABASE_KEY in local.properties or env."
+        }
         return createSupabaseClient(
-            supabaseUrl = "https://mhmhlahnwclxylxvtyvy.supabase.co",
-            supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1obWhsYWhud2NseHlseHZ0eXZ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMwOTI3ODgsImV4cCI6MjA4ODY2ODc4OH0.uLYHxiVGWwYuZHNLVPcbMAK6BsbPGxO9AVylyB8OBCU"
+            supabaseUrl = url,
+            supabaseKey = key
         ) {
             install(Postgrest)
             install(Auth)
