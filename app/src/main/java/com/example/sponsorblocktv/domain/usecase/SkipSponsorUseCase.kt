@@ -10,7 +10,8 @@ class SkipSponsorUseCase @Inject constructor(
 ) {
     operator fun invoke(currentPosition: Float, segments: List<SponsorSegment>): SponsorSegment? {
         val segmentToSkip = segments.find { segment ->
-            currentPosition >= segment.startTime && currentPosition < segment.endTime
+            currentPosition >= (segment.startTime - PRE_SKIP_LOOKAHEAD_SECONDS) &&
+                currentPosition < segment.endTime
         }
 
         if (segmentToSkip != null) {
@@ -26,5 +27,6 @@ class SkipSponsorUseCase @Inject constructor(
 
     private companion object {
         const val SEEK_AFTER_SEGMENT_OFFSET_SECONDS = 0.35f
+        const val PRE_SKIP_LOOKAHEAD_SECONDS = 0.9f
     }
 }

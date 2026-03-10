@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.example.sponsorblocktv.R
 import com.example.sponsorblocktv.presentation.MainActivity
@@ -20,11 +21,13 @@ class SponsorBlockService : Service() {
 
     @Inject
     lateinit var playbackMonitor: PlaybackMonitor
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
         Timber.i("SponsorBlock Service created")
         createNotificationChannel()
+        acquireWakeLockIfNeeded()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -38,12 +41,13 @@ class SponsorBlockService : Service() {
 
         playbackMonitor.start()
         
-        return START_REDELIVER_INTENT
+        return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
         playbackMonitor.stop()
+        releaseWakeLockIfHeld()
         Timber.i("SponsorBlock Service destroyed")
     }
 
@@ -54,6 +58,23 @@ class SponsorBlockService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun acquireWakeLockIfNeeded() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SponsorBlockTV:PlaybackLock").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseWakeLockIfHeld() {
+        val lock = wakeLock ?: return
+        if (lock.isHeld) {
+            lock.release()
+        }
+        wakeLock = null
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

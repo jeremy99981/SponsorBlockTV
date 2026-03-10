@@ -11,5 +11,7 @@ interface LoungeSessionController {
     fun connect(tvCode: String)
     fun disconnect()
     fun seekTo(positionSeconds: Float)
+    fun playVideo(videoId: String)
     fun setMuted(muted: Boolean)
+    fun skipAdIfPossible()
 }

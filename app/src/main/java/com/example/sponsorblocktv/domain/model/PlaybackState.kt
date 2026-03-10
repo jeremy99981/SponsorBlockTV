@@ -15,7 +15,8 @@ data class PlaybackState(
 
 data class VideoRecommendation(
     val videoId: String,
-    val title: String? = null
+    val title: String? = null,
+    val thumbnailUrl: String? = null
 )
 
 data class VideoChapter(

@@ -15,9 +15,10 @@ import com.example.sponsorblocktv.R
 import com.example.sponsorblocktv.domain.model.SponsorSegment
 import com.example.sponsorblocktv.presentation.MainActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Singleton
 class SponsorSkipNotifier @Inject constructor(
@@ -25,7 +26,8 @@ class SponsorSkipNotifier @Inject constructor(
 ) {
     fun notifySponsorSkipped(videoId: String?, segment: SponsorSegment) {
         if (!canPostNotifications()) return
-        if (isDuplicateNotification(videoId, segment)) return
+        val eventFingerprint = buildEventFingerprint(videoId, segment)
+        if (isDuplicateNotification(eventFingerprint)) return
         ensureChannel()
 
         val contentText = context.getString(
@@ -52,11 +54,12 @@ class SponsorSkipNotifier @Inject constructor(
             .setContentText(contentText)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$contentText\n$subtitle"))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
 
-        NotificationManagerCompat.from(context).notify(nextNotificationId(), notification)
+        NotificationManagerCompat.from(context).notify(eventFingerprint.toNotificationId(), notification)
     }
 
     private fun canPostNotifications(): Boolean {
@@ -94,30 +97,45 @@ class SponsorSkipNotifier @Inject constructor(
         return "${seconds.toInt().coerceAtLeast(0)}s"
     }
 
-    private fun nextNotificationId(): Int = counter.incrementAndGet()
-
-    private fun isDuplicateNotification(videoId: String?, segment: SponsorSegment): Boolean {
+    @Synchronized
+    private fun isDuplicateNotification(eventFingerprint: String): Boolean {
         val now = System.currentTimeMillis()
-        val key = buildEventKey(videoId, segment)
-        val duplicate = key == lastNotificationKey && (now - lastNotificationAtMs) < DUPLICATE_WINDOW_MS
+        pruneRecentNotifications(now)
+        val previousAt = recentNotifications[eventFingerprint]
+        val duplicate = previousAt != null && (now - previousAt) < DUPLICATE_WINDOW_MS
         if (!duplicate) {
-            lastNotificationKey = key
-            lastNotificationAtMs = now
+            recentNotifications[eventFingerprint] = now
         }
         return duplicate
     }
 
-    private fun buildEventKey(videoId: String?, segment: SponsorSegment): String {
-        val start = String.format("%.2f", segment.startTime)
-        val end = String.format("%.2f", segment.endTime)
-        return "${videoId ?: "unknown"}|${segment.category}|$start|$end"
+    private fun buildEventFingerprint(videoId: String?, segment: SponsorSegment): String {
+        val startDeci = (segment.startTime.coerceAtLeast(0f) * 10f).roundToInt()
+        val endDeci = (segment.endTime.coerceAtLeast(0f) * 10f).roundToInt()
+        val safeVideoId = videoId?.takeIf { it.isNotBlank() } ?: "unknown"
+        return "$safeVideoId|${segment.category}|$startDeci|$endDeci"
+    }
+
+    private fun String.toNotificationId(): Int {
+        val raw = hashCode()
+        val hashed = if (raw == Int.MIN_VALUE) Int.MAX_VALUE else abs(raw)
+        return if (hashed == 0) DEFAULT_NOTIFICATION_ID else hashed
+    }
+
+    private fun pruneRecentNotifications(nowMs: Long) {
+        val iterator = recentNotifications.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if ((nowMs - entry.value) > DUPLICATE_WINDOW_MS) {
+                iterator.remove()
+            }
+        }
     }
 
     private companion object {
         const val SKIP_CHANNEL_ID = "sponsorblock_skip_channel"
-        const val DUPLICATE_WINDOW_MS = 15_000L
-        val counter = AtomicInteger(1000)
-        var lastNotificationKey: String? = null
-        var lastNotificationAtMs: Long = 0L
+        const val DUPLICATE_WINDOW_MS = 45_000L
+        const val DEFAULT_NOTIFICATION_ID = 1000
+        val recentNotifications = LinkedHashMap<String, Long>()
     }
 }

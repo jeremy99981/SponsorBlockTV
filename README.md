@@ -14,19 +14,20 @@ Ce projet vise une experience simple: tu lies ton televiseur, l'app detecte la l
 4. [Architecture technique](#architecture-technique)
 5. [Flux de fonctionnement](#flux-de-fonctionnement)
 6. [Stack technique](#stack-technique)
-7. [Prerequis](#prerequis)
-8. [Installation locale](#installation-locale)
-9. [Build APK](#build-apk)
-10. [Utilisation](#utilisation)
-11. [Mode arriere-plan et notifications](#mode-arriere-plan-et-notifications)
-12. [Structure du projet](#structure-du-projet)
-13. [Configuration et points importants](#configuration-et-points-importants)
-14. [Debug et resolution des problemes](#debug-et-resolution-des-problemes)
-15. [Limites connues](#limites-connues)
-16. [Securite et confidentialite](#securite-et-confidentialite)
-17. [Roadmap](#roadmap)
-18. [Contribuer](#contribuer)
-19. [Avertissement legal](#avertissement-legal)
+7. [Mises a jour recentes](#mises-a-jour-recentes)
+8. [Prerequis](#prerequis)
+9. [Installation locale](#installation-locale)
+10. [Build APK](#build-apk)
+11. [Utilisation](#utilisation)
+12. [Mode arriere-plan et notifications](#mode-arriere-plan-et-notifications)
+13. [Structure du projet](#structure-du-projet)
+14. [Configuration et points importants](#configuration-et-points-importants)
+15. [Debug et resolution des problemes](#debug-et-resolution-des-problemes)
+16. [Limites connues](#limites-connues)
+17. [Securite et confidentialite](#securite-et-confidentialite)
+18. [Roadmap](#roadmap)
+19. [Contribuer](#contribuer)
+20. [Avertissement legal](#avertissement-legal)
 
 ---
 
@@ -64,18 +65,32 @@ Le projet a ete pense pour privilegier:
 ### Interface utilisateur
 
 - Carte de connexion (etat TV connectee/deconnectee)
-- Carte playback (miniature, id video, position, statut)
-- Timeline SponsorBlock coloree
+- Carte playback (miniature, titre video, position, statut)
+- Timeline SponsorBlock style Material 3 avec segments colores par categorie
 - Carte "Prochain skip" (fenetre + compteur)
 - Statistiques de session (nombre de skips + temps economise)
 - Historique recent des segments sautes
 - Ecran de liaison TV
+- Ecran dedie Historique (UI Material 3)
+- Ecran dedie Auth (connexion/inscription, sans modal)
+- Avatar profil en haut a droite + acces historique en haut a gauche
+
+### Mode attente (pub/pause)
+
+- Pendant une pub TV: suppression de l'ecran noir, affichage de contenu d'attente
+- Pendant une pause: meme contenu d'attente pour patienter
+- Recommandations video de la video en cours
+- Top commentaires de la video en cours
+- Prochains passages SponsorBlock (chapitres/segments)
+- Skeleton progressif pendant le chargement des recommandations (miniature puis titre)
+- Recommandations cliquables pour lancer directement la video choisie sur la TV
 
 ### Notifications
 
 - Notification foreground: "Session TV surveillee"
 - Notification systeme a chaque sponsor bloque
-- Debounce anti-double notification sur le meme segment
+- Confirmation de skip avant notification/stat (pas de faux positif)
+- Debounce anti-double notification renforce (fenetre temporelle + fingerprint stable)
 
 ### Robustesse
 
@@ -84,6 +99,10 @@ Le projet a ete pense pour privilegier:
 - Retry des commandes `seekTo`
 - Garde-fous anti-re-skip du meme segment
 - Compatibilite arriere-plan (service foreground)
+- Polling playback accelere en pub/pause pour un etat mobile plus reactif
+- Protection anti-blocage "pub detectee" quand les signaux pub disparaissent
+- Persistance du device TV appaire (code conserve apres MAJ/reinstallation)
+- Auto skip du bouton pub via commandes Lounge quand disponible
 
 ---
 
@@ -190,6 +209,35 @@ Configuration Android:
 - `targetSdk`: 34
 - `compileSdk`: 34
 - JVM target: 17
+
+---
+
+## Mises a jour recentes
+
+### Synchronisation TV/mobile
+
+- Mise a jour plus rapide de l'etat lecture/pause/changement de video
+- Stabilisation de l'etat pub pour eviter les blocages sur "Pub detectee"
+- Enrichissement du contenu d'attente execute de maniere asynchrone (UI fluide)
+
+### SponsorBlock
+
+- Skip sponsor confirme uniquement apres verification de la position reelle
+- Amelioration du moteur anti-duplication de skip
+- Timeline SponsorBlock Material 3 avec distinction visuelle sponsor/autopromo
+- Ajustements de seek/reprise pour fiabiliser le blocage des segments
+
+### UX / UI Material 3
+
+- Refonte des cartes recommandations (titre prioritaire, miniatures, skeleton)
+- Nouvelle page Historique dediee
+- Nouvelle page Auth dediee (connexion/inscription)
+- Header enrichi (avatar profil + acces historique)
+
+### Donnees et persistance
+
+- Conservation de l'appairage TV en local (SharedPreferences)
+- Base prete pour integration Supabase (auth + historique)
 
 ---
 
@@ -353,7 +401,11 @@ Le monitor retente le fetch segments en cas d'echec transitoire.
 
 ### 3) Double notification
 
-Le projet inclut une protection anti-duplicate sur une fenetre temporelle.
+Le projet inclut une protection anti-duplicate renforcee:
+
+- verification par empreinte d'evenement (video + categorie + intervalle)
+- fenetre de deduplication
+- ID de notification stable pour le meme evenement
 
 ### 4) Micro-latence au skip
 
