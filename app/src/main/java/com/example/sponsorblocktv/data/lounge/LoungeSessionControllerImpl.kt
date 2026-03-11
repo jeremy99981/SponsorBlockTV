@@ -37,6 +37,7 @@ class LoungeSessionControllerImpl @Inject constructor(
     private var rebindJob: Job? = null
     private var waitingContentEnrichmentJob: Job? = null
     private var titleEnrichmentJob: Job? = null
+    private var nowPlayingRefreshOverrideJob: Job? = null
 
     private var currentSid: String? = null
     private var currentGsessionId: String? = null
@@ -47,6 +48,8 @@ class LoungeSessionControllerImpl @Inject constructor(
     private var lastWaitingContentEnrichmentAtMs: Long = 0L
     private var titleEnrichmentVideoId: String? = null
     private var lastTitleEnrichmentAtMs: Long = 0L
+    private var nowPlayingRefreshOverrideMs: Long? = null
+    private var lastFastSyncRequestAtMs: Long = 0L
     private val pairingPrefs = appContext.getSharedPreferences(PAIRING_PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
@@ -91,6 +94,9 @@ class LoungeSessionControllerImpl @Inject constructor(
         pollingJob = null
         nowPlayingRefreshJob?.cancel()
         nowPlayingRefreshJob = null
+        nowPlayingRefreshOverrideJob?.cancel()
+        nowPlayingRefreshOverrideJob = null
+        nowPlayingRefreshOverrideMs = null
         rebindJob?.cancel()
         rebindJob = null
         waitingContentEnrichmentJob?.cancel()
@@ -201,6 +207,25 @@ class LoungeSessionControllerImpl @Inject constructor(
                     params = emptyMap()
                 )
             }
+        }
+    }
+
+    override fun requestFastNowPlayingSync(durationMs: Long) {
+        val device = _connectedDevice.value ?: return
+        val session = currentSession() ?: return
+        val now = System.currentTimeMillis()
+        if ((now - lastFastSyncRequestAtMs) < FAST_SYNC_COOLDOWN_MS) return
+        lastFastSyncRequestAtMs = now
+
+        nowPlayingRefreshOverrideMs = FAST_NOW_PLAYING_REFRESH_INTERVAL_MS
+        nowPlayingRefreshOverrideJob?.cancel()
+        nowPlayingRefreshOverrideJob = scope.launch {
+            delay(durationMs.coerceAtLeast(FAST_SYNC_MIN_DURATION_MS))
+            nowPlayingRefreshOverrideMs = null
+        }
+
+        scope.launch {
+            apiClient.sendCommand(device, session.sid, session.gsessionId, session.clientId, "getNowPlaying", emptyMap())
         }
     }
 
@@ -386,8 +411,10 @@ class LoungeSessionControllerImpl @Inject constructor(
                         break
                     }
                 }
-                val fastMode = !_playbackState.value.isPlaying || _playbackState.value.isAdPlaying
-                delay(if (fastMode) FAST_NOW_PLAYING_REFRESH_INTERVAL_MS else NOW_PLAYING_REFRESH_INTERVAL_MS)
+                val overrideInterval = nowPlayingRefreshOverrideMs
+                val fastMode = overrideInterval != null || !_playbackState.value.isPlaying || _playbackState.value.isAdPlaying
+                val interval = overrideInterval ?: if (fastMode) FAST_NOW_PLAYING_REFRESH_INTERVAL_MS else NOW_PLAYING_REFRESH_INTERVAL_MS
+                delay(interval)
             }
         }
     }
@@ -401,6 +428,9 @@ class LoungeSessionControllerImpl @Inject constructor(
             pollingJob?.cancel()
             nowPlayingRefreshJob?.cancel()
             nowPlayingRefreshJob = null
+            nowPlayingRefreshOverrideJob?.cancel()
+            nowPlayingRefreshOverrideJob = null
+            nowPlayingRefreshOverrideMs = null
             waitingContentEnrichmentJob?.cancel()
             waitingContentEnrichmentJob = null
             waitingContentEnrichmentVideoId = null
@@ -587,9 +617,11 @@ class LoungeSessionControllerImpl @Inject constructor(
         const val PLAY_VIDEO_COMMAND_MAX_ATTEMPTS = 3
         const val PLAY_VIDEO_VERIFY_POLLS = 6
         const val PLAY_VIDEO_VERIFY_POLL_INTERVAL_MS = 500L
-        const val NOW_PLAYING_REFRESH_INTERVAL_MS = 800L
+        const val NOW_PLAYING_REFRESH_INTERVAL_MS = 2000L
         const val FAST_NOW_PLAYING_REFRESH_INTERVAL_MS = 250L
         const val NOW_PLAYING_MAX_FAILURES = 3
+        const val FAST_SYNC_COOLDOWN_MS = 1500L
+        const val FAST_SYNC_MIN_DURATION_MS = 2500L
         const val WAITING_CONTENT_ENRICH_MIN_INTERVAL_MS = 1000L
         const val TITLE_ENRICH_MIN_INTERVAL_MS = 800L
         const val PAIRING_PREFS_NAME = "paired_tv_prefs"

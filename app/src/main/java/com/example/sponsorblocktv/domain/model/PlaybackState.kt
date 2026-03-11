@@ -10,7 +10,8 @@ data class PlaybackState(
     val videoTitle: String? = null,
     val recommendations: List<VideoRecommendation> = emptyList(),
     val chapters: List<VideoChapter> = emptyList(),
-    val commentSnippets: List<String> = emptyList()
+    val commentSnippets: List<String> = emptyList(),
+    val videoDurationSeconds: Float? = null
 )
 
 data class VideoRecommendation(

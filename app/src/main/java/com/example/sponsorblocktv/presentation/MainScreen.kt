@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -55,6 +61,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -307,7 +317,7 @@ private fun AuthPage(
 
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -914,7 +924,8 @@ private fun SegmentsSection(playbackState: PlaybackState, segmentsUiState: Segme
                     val sortedSegments = segmentsUiState.segments.sortedBy { it.startTime }
                     SegmentTimeline(
                         segments = sortedSegments,
-                        currentPosition = playbackState.positionSeconds
+                        currentPosition = playbackState.positionSeconds,
+                        totalDurationSeconds = playbackState.videoDurationSeconds
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     SegmentLegend(segments = sortedSegments)
@@ -943,10 +954,19 @@ private fun LoadingState(text: String) {
 }
 
 @Composable
-private fun SegmentTimeline(segments: List<SponsorSegment>, currentPosition: Float) {
+private fun SegmentTimeline(
+    segments: List<SponsorSegment>,
+    currentPosition: Float,
+    totalDurationSeconds: Float?
+) {
     val sortedSegments = segments.sortedBy { it.startTime }
     val maxSegmentEnd = sortedSegments.maxOfOrNull { it.endTime } ?: 1f
-    val timelineMax = (maxSegmentEnd + 1f).coerceAtLeast(1f)
+    val durationFromVideo = totalDurationSeconds?.takeIf { it > 1f }
+    val timelineMax = listOf(
+        (maxSegmentEnd + 1f),
+        (currentPosition + 1f),
+        (durationFromVideo ?: 0f)
+    ).maxOrNull()?.coerceAtLeast(1f) ?: 1f
     val progress = (currentPosition / timelineMax).coerceIn(0f, 1f)
 
     BoxWithConstraints(
@@ -995,8 +1015,9 @@ private fun SegmentTimeline(segments: List<SponsorSegment>, currentPosition: Flo
     }
 
     Spacer(modifier = Modifier.height(6.dp))
+    val durationLabel = durationFromVideo?.let { " / ${formatTime(it)}" }.orEmpty()
     Text(
-        text = "Position actuelle : ${formatTime(currentPosition)} (${(progress * 100).toInt()}%)",
+        text = "Position actuelle : ${formatTime(currentPosition)}$durationLabel (${(progress * 100).toInt()}%)",
         style = MaterialTheme.typography.labelMedium
     )
 }
@@ -1138,6 +1159,13 @@ private fun SkipHistoryItem(event: SkipEvent) {
     }
 }
 
+private enum class HistoryViewMode {
+    List,
+    Grid,
+    Compact
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HistoryPage(
     modifier: Modifier = Modifier,
@@ -1146,6 +1174,7 @@ private fun HistoryPage(
     supabaseHistory: List<com.example.sponsorblocktv.domain.model.WatchHistoryEntry>,
     isUserLoggedIn: Boolean
 ) {
+    var viewMode by rememberSaveable { mutableStateOf(HistoryViewMode.List) }
     val localHistoryEntries = remember(skipStatsState, playbackState) {
         buildVideoHistoryEntries(skipStatsState, playbackState)
     }
@@ -1185,15 +1214,51 @@ private fun HistoryPage(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
             )
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Historique videos", style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isUserLoggedIn) "Vue synchronisee avec Supabase." else "Vue locale de session (non connecte).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isUserLoggedIn) "Synchro active" else "Mode local",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "${historyEntries.size} videos",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = viewMode == HistoryViewMode.List,
+                        onClick = { viewMode = HistoryViewMode.List },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
+                    ) {
+                        Text("Liste")
+                    }
+                    SegmentedButton(
+                        selected = viewMode == HistoryViewMode.Grid,
+                        onClick = { viewMode = HistoryViewMode.Grid },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
+                    ) {
+                        Text("Grille")
+                    }
+                    SegmentedButton(
+                        selected = viewMode == HistoryViewMode.Compact,
+                        onClick = { viewMode = HistoryViewMode.Compact },
+                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
+                    ) {
+                        Text("Compact")
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1202,7 +1267,6 @@ private fun HistoryPage(
                 ) {
                     val totalSaved = historyEntries.sumOf { it.savedSeconds.toDouble() }.toFloat()
                     val totalSkips = historyEntries.sumOf { it.skippedCount }
-                    AssistChip(onClick = {}, label = { Text("${historyEntries.size} videos") })
                     AssistChip(onClick = {}, label = { Text("$totalSkips segments") })
                     AssistChip(onClick = {}, label = { Text("Gain ${formatDuration(totalSaved)}") })
                 }
@@ -1225,8 +1289,41 @@ private fun HistoryPage(
                 }
             }
         } else {
-            historyEntries.forEach { entry ->
-                HistoryVideoItemCard(entry = entry)
+            Box(modifier = Modifier.weight(1f, fill = true)) {
+                when (viewMode) {
+                    HistoryViewMode.List -> {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(historyEntries) { entry ->
+                                HistoryVideoItemCard(entry = entry)
+                            }
+                        }
+                    }
+                    HistoryViewMode.Grid -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 180.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(historyEntries) { entry ->
+                                HistoryVideoGridCard(entry = entry)
+                            }
+                        }
+                    }
+                    HistoryViewMode.Compact -> {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(historyEntries) { entry ->
+                                HistoryVideoCompactRow(entry = entry)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1269,12 +1366,6 @@ private fun HistoryVideoItemCard(entry: VideoHistoryEntry) {
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (entry.isCurrentVideo) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("En cours") }
-                        )
-                    }
                     Text(
                         text = entry.title,
                         style = MaterialTheme.typography.titleSmall,
@@ -1336,6 +1427,113 @@ private fun HistoryVideoItemCard(entry: VideoHistoryEntry) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HistoryVideoGridCard(entry: VideoHistoryEntry) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (entry.isCurrentVideo) MaterialTheme.colorScheme.surfaceContainerHigh
+            else MaterialTheme.colorScheme.surfaceContainer
+        ),
+        border = BorderStroke(
+            width = if (entry.isCurrentVideo) 1.2.dp else 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            ) {
+                AsyncImage(
+                    model = entry.thumbnailUrl,
+                    contentDescription = "Miniature historique",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Skips: ${entry.skippedCount}  •  Gain: ${formatDuration(entry.savedSeconds)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = formatClock(entry.lastTimestampMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryVideoCompactRow(entry: VideoHistoryEntry) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (entry.isCurrentVideo) MaterialTheme.colorScheme.surfaceContainerHigh
+            else MaterialTheme.colorScheme.surfaceContainer
+        ),
+        border = BorderStroke(
+            width = if (entry.isCurrentVideo) 1.2.dp else 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        ListItem(
+            leadingContent = {
+                AsyncImage(
+                    model = entry.thumbnailUrl,
+                    contentDescription = "Miniature historique",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 72.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            supportingContent = {
+                Text(
+                    text = "Skips: ${entry.skippedCount}  •  Gain: ${formatDuration(entry.savedSeconds)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            trailingContent = {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formatClock(entry.lastTimestampMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        )
     }
 }
 

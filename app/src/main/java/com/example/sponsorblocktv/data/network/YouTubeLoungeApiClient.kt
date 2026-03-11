@@ -55,6 +55,7 @@ class YouTubeLoungeApiClient @Inject constructor(
         private const val COMMAND_CALL_TIMEOUT_MS = 1400L
         private const val COMMAND_CONNECT_TIMEOUT_MS = 600L
         private const val COMMAND_READ_TIMEOUT_MS = 900L
+        private const val MAX_VIDEO_DURATION_SECONDS = 6f * 60f * 60f
         // Temporary safety switch: keep core playback sync ultra-responsive.
         // Waiting-content network enrichment will be moved to a separate async pipeline later.
         private const val ENABLE_WAITING_CONTENT_NETWORK_ENRICHMENT = false
@@ -756,6 +757,7 @@ class YouTubeLoungeApiClient @Inject constructor(
         val isAdPlaying: Boolean,
         val adRemainingSeconds: Float?,
         val videoTitle: String?,
+        val videoDurationSeconds: Float?,
         val recommendations: List<VideoRecommendation>,
         val chapters: List<VideoChapter>,
         val commentSnippets: List<String>,
@@ -774,7 +776,8 @@ class YouTubeLoungeApiClient @Inject constructor(
                 videoTitle = videoTitle,
                 recommendations = recommendations,
                 chapters = chapters,
-                commentSnippets = commentSnippets
+                commentSnippets = commentSnippets,
+                videoDurationSeconds = videoDurationSeconds
             )
         }
     }
@@ -790,6 +793,7 @@ class YouTubeLoungeApiClient @Inject constructor(
         var parsedIsAdPlaying = currentPlayback.isAdPlaying
         var parsedAdRemaining = currentPlayback.adRemainingSeconds
         var parsedVideoTitle = currentPlayback.videoTitle
+        var parsedVideoDuration = currentPlayback.videoDurationSeconds
         var sawTitleInPayload = false
         var sawEventVideoId = false
         var sawEventState = false
@@ -967,6 +971,10 @@ class YouTubeLoungeApiClient @Inject constructor(
             }
         }
 
+        extractVideoDurationSeconds(normalized, parsedPosition)?.let { duration ->
+            parsedVideoDuration = duration
+        }
+
         // If position is clearly moving forward, prioritize that signal for play state.
         val positionDelta = parsedPosition - currentPlayback.positionSeconds
         if (!parsedIsAdPlaying && positionDelta > 0.35f) {
@@ -982,6 +990,9 @@ class YouTubeLoungeApiClient @Inject constructor(
 
         if (parsedVideoId != previousVideoId && !sawTitleInPayload) {
             parsedVideoTitle = null
+        }
+        if (parsedVideoId != previousVideoId && parsedVideoDuration == currentPlayback.videoDurationSeconds) {
+            parsedVideoDuration = null
         }
 
         val shouldExtractWaitingContent =
@@ -1012,6 +1023,7 @@ class YouTubeLoungeApiClient @Inject constructor(
             isAdPlaying = parsedIsAdPlaying,
             adRemainingSeconds = parsedAdRemaining,
             videoTitle = parsedVideoTitle,
+            videoDurationSeconds = parsedVideoDuration,
             recommendations = when {
                 recommendations.isNotEmpty() -> recommendations
                 sameVideoAsBefore -> currentPlayback.recommendations
@@ -1538,6 +1550,23 @@ class YouTubeLoungeApiClient @Inject constructor(
         }
 
         return null
+    }
+
+    private fun extractVideoDurationSeconds(normalized: String, currentSeconds: Float): Float? {
+        val regex = Regex(
+            """"(lengthSeconds|durationSeconds|duration)"\s*:\s*"?([\d.]+)"?""",
+            RegexOption.IGNORE_CASE
+        )
+        val candidates = regex.findAll(normalized).mapNotNull { match ->
+            match.groups[2]?.value?.toFloatOrNull()
+        }.filter { value ->
+            value.isFinite() && value > 1f && value <= MAX_VIDEO_DURATION_SECONDS
+        }.toList()
+
+        if (candidates.isEmpty()) return null
+
+        val filtered = candidates.filter { it >= (currentSeconds - 1f) }
+        return (filtered.maxOrNull() ?: candidates.maxOrNull())
     }
 
     private fun JsonElement.jsonArrayOrNull(): JsonArray? = this as? JsonArray

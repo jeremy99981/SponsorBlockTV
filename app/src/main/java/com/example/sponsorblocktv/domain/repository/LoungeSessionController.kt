@@ -14,4 +14,5 @@ interface LoungeSessionController {
     fun playVideo(videoId: String)
     fun setMuted(muted: Boolean)
     fun skipAdIfPossible()
+    fun requestFastNowPlayingSync(durationMs: Long)
 }

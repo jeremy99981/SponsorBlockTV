@@ -1,5 +1,6 @@
 package com.example.sponsorblocktv.service
 
+import android.os.SystemClock
 import com.example.sponsorblocktv.domain.model.SponsorSegment
 import com.example.sponsorblocktv.domain.model.PlaybackState
 import com.example.sponsorblocktv.domain.repository.LoungeSessionController
@@ -8,6 +9,7 @@ import com.example.sponsorblocktv.domain.usecase.SkipSponsorUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -26,6 +28,7 @@ class PlaybackMonitor @Inject constructor(
     private val scope = CoroutineScope(Dispatchers.Main)
     private var monitorJob: Job? = null
     private var fetchSegmentsJob: Job? = null
+    private var positionTickerJob: Job? = null
     
     private var currentVideoId: String? = null
     private var currentSegments: List<SponsorSegment> = emptyList()
@@ -42,6 +45,9 @@ class PlaybackMonitor @Inject constructor(
     private var lastAdSkipAttemptAtMs: Long = 0L
     private var lastAdSeenAtMs: Long = 0L
     private var pendingSponsorSkip: PendingSponsorSkip? = null
+    private var lastStateSnapshot: PlaybackState? = null
+    private var lastStateAtMs: Long = 0L
+    private var lastPreSyncRequestAtMs: Long = 0L
 
     fun start() {
         if (monitorJob != null) return
@@ -49,6 +55,9 @@ class PlaybackMonitor @Inject constructor(
         
         monitorJob = scope.launch {
             loungeSessionController.playbackState.collect { state ->
+                val nowElapsed = SystemClock.elapsedRealtime()
+                lastStateSnapshot = state
+                lastStateAtMs = nowElapsed
                 val videoId = state.videoId
                 
                 // Fetch segments when a new video plays
@@ -65,6 +74,7 @@ class PlaybackMonitor @Inject constructor(
                     lastAdSkipAttemptAtMs = 0L
                     lastAdSeenAtMs = 0L
                     pendingSponsorSkip = null
+                    lastPreSyncRequestAtMs = 0L
                     fetchSegmentsJob?.cancel()
                     fetchSegmentsJob = scope.launch { fetchSegmentsForVideo(videoId) }
                 }
@@ -104,6 +114,8 @@ class PlaybackMonitor @Inject constructor(
                 if (state.isAdPlaying) {
                     lastAdSeenAtMs = now
                 }
+
+                maybeRequestPreSync(state, nowElapsed, state.positionSeconds)
 
                 processPendingSponsorSkip(state, now)
 
@@ -190,6 +202,8 @@ class PlaybackMonitor @Inject constructor(
                 lastObservedPosition = state.positionSeconds
             }
         }
+
+        startPositionTickerIfNeeded()
     }
 
     fun stop() {
@@ -198,6 +212,8 @@ class PlaybackMonitor @Inject constructor(
         monitorJob = null
         fetchSegmentsJob?.cancel()
         fetchSegmentsJob = null
+        positionTickerJob?.cancel()
+        positionTickerJob = null
         currentVideoId = null
         currentSegments = emptyList()
         lastSkipAtMs = 0L
@@ -216,6 +232,26 @@ class PlaybackMonitor @Inject constructor(
         lastAdSkipAttemptAtMs = 0L
         lastAdSeenAtMs = 0L
         pendingSponsorSkip = null
+        lastStateSnapshot = null
+        lastStateAtMs = 0L
+        lastPreSyncRequestAtMs = 0L
+    }
+
+    private fun startPositionTickerIfNeeded() {
+        if (positionTickerJob != null) return
+        positionTickerJob = scope.launch {
+            while (true) {
+                delay(POSITION_TICK_MS)
+                val snapshot = lastStateSnapshot ?: continue
+                if (!snapshot.isPlaying || snapshot.isAdPlaying) continue
+                if (snapshot.videoId.isNullOrBlank()) continue
+
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val deltaSeconds = (nowElapsed - lastStateAtMs).coerceAtLeast(0L) / 1000f
+                val estimatedPosition = snapshot.positionSeconds + deltaSeconds
+                maybeRequestPreSync(snapshot, nowElapsed, estimatedPosition)
+            }
+        }
     }
 
     private suspend fun fetchSegmentsForVideo(videoId: String) {
@@ -241,6 +277,10 @@ class PlaybackMonitor @Inject constructor(
         const val SKIP_LOOKAHEAD_SECONDS = 0.9f
         const val SKIP_CONFIRM_TIMEOUT_MS = 2400L
         const val SKIP_CONFIRM_END_TOLERANCE_SECONDS = 0.25f
+        const val POSITION_TICK_MS = 1000L
+        const val PRE_SYNC_SECONDS = 10f
+        const val PRE_SYNC_COOLDOWN_MS = 3000L
+        const val PRE_SYNC_WINDOW_MS = 12000L
     }
 
     private fun segmentKey(segment: SponsorSegment): String {
@@ -291,6 +331,29 @@ class PlaybackMonitor @Inject constructor(
             )
             pendingSponsorSkip = null
         }
+    }
+
+    private fun maybeRequestPreSync(
+        state: PlaybackState,
+        nowElapsedMs: Long,
+        positionSeconds: Float
+    ) {
+        val videoId = state.videoId ?: return
+        if (videoId != currentVideoId) return
+        if (currentSegments.isEmpty()) return
+
+        val nextSegment = currentSegments
+            .filter { it.startTime > positionSeconds }
+            .minByOrNull { it.startTime }
+            ?: return
+
+        val secondsToNext = nextSegment.startTime - positionSeconds
+        if (secondsToNext < 0f || secondsToNext > PRE_SYNC_SECONDS) return
+
+        if ((nowElapsedMs - lastPreSyncRequestAtMs) < PRE_SYNC_COOLDOWN_MS) return
+        lastPreSyncRequestAtMs = nowElapsedMs
+        loungeSessionController.requestFastNowPlayingSync(PRE_SYNC_WINDOW_MS)
+        Timber.i("Pre-sync requested %.2fs before next SponsorBlock segment", secondsToNext)
     }
 
     private data class PendingSponsorSkip(
